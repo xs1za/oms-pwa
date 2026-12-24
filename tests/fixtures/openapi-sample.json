@@ -1,0 +1,57 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "fixture", "version": "1" },
+  "paths": {
+    "/v1/auth/token": {
+      "post": {
+        "responses": {
+          "200": { "$ref": "#/components/responses/TokenResponse" }
+        }
+      }
+    },
+    "/v1/me/performer-profile": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PerformerProfile" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OperatorPerson" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/operations/events": { "get": { "responses": { "200": { "description": "ops" } } } }
+  },
+  "components": {
+    "responses": {
+      "TokenResponse": {
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Token" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Token": { "type": "object", "properties": { "access_token": { "type": "string" } } },
+      "PerformerProfile": { "type": "object", "properties": { "name": { "type": "string" } } },
+      "OperatorPerson": { "type": "object", "properties": { "person_id": { "type": "string" } } },
+      "UnusedOpsSchema": { "type": "object", "properties": { "secret": { "type": "string" } } }
+    }
+  }
+}

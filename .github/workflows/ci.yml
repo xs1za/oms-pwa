@@ -1,0 +1,93 @@
+name: PWA CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Reject source maps
+        shell: bash
+        run: |
+          if find dist -type f -name '*.map' -print -quit | grep -q .; then
+            echo 'Production build contains source maps' >&2
+            exit 1
+          fi
+
+      - name: Build container image
+        run: docker build --tag ghcr.io/xs1za/oms-pwa:ci .
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          short_sha="${IMAGE_TAG::7}"
+          docker build \
+            --tag "ghcr.io/xs1za/oms-pwa:${short_sha}" \
+            --tag ghcr.io/xs1za/oms-pwa:main \
+            .
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Publish image tags
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          short_sha="${IMAGE_TAG::7}"
+          docker push "ghcr.io/xs1za/oms-pwa:${short_sha}"
+          docker push ghcr.io/xs1za/oms-pwa:main

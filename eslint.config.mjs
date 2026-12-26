@@ -20,4 +20,10 @@ export default tseslint.config(
       globals: { process: "readonly", URL: "readonly" },
     },
   },
+  {
+    files: ["public/**/*.js"],
+    languageOptions: {
+      globals: { window: "readonly" },
+    },
+  },
 );

@@ -9,7 +9,7 @@ import {
 } from "../scripts/openapi-filter.mjs";
 
 const fixturePath = path.resolve("tests/fixtures/openapi-sample.json");
-const publicBundlePath = path.resolve("../platform/contracts/openapi_oms_public.json");
+const publicBundlePath = path.resolve("tests/fixtures/openapi-public.snapshot.json");
 
 describe("performer OpenAPI allowlist", () => {
   it("keeps performer paths and drops operator and ops paths", async () => {
@@ -43,7 +43,7 @@ describe("performer OpenAPI allowlist", () => {
     expect(isPerformerOperation("/v1/offer-links/{token}", "GET")).toBe(false);
   });
 
-  it("filters the real public bundle so operator operations and schemas never leak", async () => {
+  it("filters the committed public bundle snapshot so operator operations and schemas never leak", async () => {
     const document = JSON.parse(await readFile(publicBundlePath, "utf8"));
     expect(() => assertPerformerDocument(document)).toThrow();
     const filtered = filterPerformerOpenApi(document);

@@ -421,11 +421,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /**
-         * OMS5 update shift pay and publish fields
-         * @description Редактирование publish_at, pay_*, rate_line_id, description, on_site_contact, требований и времени смены в A00_DRAFT–A20_SOURCING. После A30_CHOICE возвращает 409 shift_immutable.
-         */
-        patch: operations["oms5UpdateShift"];
+        patch?: never;
         trace?: never;
     };
     "/v1/shift-offers/{token}": {
@@ -502,6 +498,23 @@ export interface paths {
          * @description Анонимная операция. Bearer JWT не требуется: capability credential передаётся в path parameter `token` и даёт доступ только к этому предложению смены. Срок жизни и одноразовость токена определяет существующая реализация OMS5.
          */
         post: operations["oms5DeclineShiftOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shifts/{shiftId}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OMS5 book a shift from catalog */
+        post: operations["oms5CreateShiftBooking"];
         delete?: never;
         options?: never;
         head?: never;
@@ -795,43 +808,6 @@ export interface components {
             cancellation_policy: components["schemas"]["CancellationPolicy"];
             booking: components["schemas"]["BookingSummary"] | null;
         };
-        ShiftUpdate: {
-            /** Format: date-time */
-            starts_at?: string;
-            /** Format: date-time */
-            ends_at?: string;
-            /** Format: date-time */
-            publish_at?: string | null;
-            required_engagement_type?: components["schemas"]["EngagementType"] | null;
-            required_medical_book_status?: components["schemas"]["MedicalBookStatus"] | null;
-            pay_rate?: number | string | null;
-            pay_currency?: string | null;
-            pay_unit?: components["schemas"]["PayUnit"] | null;
-            /** Format: uuid */
-            rate_line_id?: string | null;
-            description?: string | null;
-            on_site_contact?: string | null;
-        };
-        Shift: components["schemas"]["ShiftCreate"] & {
-            id: string;
-            status: components["schemas"]["ShiftStatus"];
-            assigned_performer_id?: string | null;
-            /** @enum {string|null} */
-            close_reason?: "paid" | "canceled" | "failed" | "deleted" | null;
-            /** @enum {string|null} */
-            failure_reason?: "absence" | "no_performer_found" | "client_rejected" | "timesheet_invalid" | "manual_admin_decision" | null;
-            auto_closed?: boolean;
-            auto_close_reason?: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-            assigned_performer_person_id?: components["schemas"]["PersonId"] | null;
-            /** Format: uuid */
-            created_by_user_id?: string | null;
-            created_by_person_id?: components["schemas"]["PersonId"] | null;
-            created_by_display_name?: string | null;
-        };
         PublicOffer: {
             offer: components["schemas"]["ShiftOffer"];
             shift: components["schemas"]["Shift"];
@@ -850,6 +826,24 @@ export interface components {
             offer: components["schemas"]["ShiftOffer"];
             assignment: components["schemas"]["ShiftAssignment"];
             shift: components["schemas"]["Shift"];
+        };
+        BookingCreate: {
+            comment?: string | null;
+        };
+        BookingResponse: {
+            /** Format: uuid */
+            booking_id: string;
+            /** Format: uuid */
+            shift_id: string;
+            status: string;
+            /** @enum {string} */
+            source: "catalog" | "offer";
+            /** Format: date-time */
+            booked_at: string;
+            engagement_type: string | null;
+            shift: components["schemas"]["CatalogShift"];
+            pay: components["schemas"]["BookingPay"];
+            cancellation: components["schemas"]["BookingCancellation"];
         };
         BookingCancelRequest: {
             /** @enum {string} */
@@ -972,35 +966,6 @@ export interface components {
             /** @enum {string} */
             rating_status: "pending" | "applied" | "none";
         };
-        /**
-         * @description Единица ставки: за смену или за час.
-         * @enum {string}
-         */
-        PayUnit: "shift" | "hour";
-        ShiftCreate: {
-            client_id: string;
-            /** Format: date-time */
-            starts_at: string;
-            /** Format: date-time */
-            ends_at: string;
-            location?: string | null;
-            /** @default 1 */
-            required_performers_count: number;
-            /** Format: date-time */
-            publish_at?: string | null;
-            required_engagement_type?: components["schemas"]["EngagementType"] | null;
-            required_medical_book_status?: components["schemas"]["MedicalBookStatus"] | null;
-            pay_rate?: number | string | null;
-            /** @default RUB */
-            pay_currency: string | null;
-            pay_unit?: components["schemas"]["PayUnit"] | null;
-            /** Format: uuid */
-            rate_line_id?: string | null;
-            description?: string | null;
-            on_site_contact?: string | null;
-        };
-        /** @enum {string} */
-        ShiftStatus: "A00_DRAFT" | "A10_CONFIRM" | "A20_SOURCING" | "A30_CHOICE" | "A40_EXECUTION" | "A50_VERIFY" | "A60_SETTLE" | "A70_CONFIRM" | "A80_CLOSED" | "A90_ARCHIVE";
         ShiftOffer: {
             id: string;
             campaign_id: string;
@@ -1012,6 +977,26 @@ export interface components {
             expires_at: string;
             /** Format: date-time */
             sent_at?: string;
+        };
+        Shift: components["schemas"]["ShiftCreate"] & {
+            id: string;
+            status: components["schemas"]["ShiftStatus"];
+            assigned_performer_id?: string | null;
+            /** @enum {string|null} */
+            close_reason?: "paid" | "canceled" | "failed" | "deleted" | null;
+            /** @enum {string|null} */
+            failure_reason?: "absence" | "no_performer_found" | "client_rejected" | "timesheet_invalid" | "manual_admin_decision" | null;
+            auto_closed?: boolean;
+            auto_close_reason?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            assigned_performer_person_id?: components["schemas"]["PersonId"] | null;
+            /** Format: uuid */
+            created_by_user_id?: string | null;
+            created_by_person_id?: components["schemas"]["PersonId"] | null;
+            created_by_display_name?: string | null;
         };
         Performer: {
             /** Format: uuid */
@@ -1050,6 +1035,8 @@ export interface components {
             block_reason?: string | null;
             documents_status?: components["schemas"]["DocumentsStatus"] | null;
         };
+        /** @enum {string} */
+        ShiftStatus: "A00_DRAFT" | "A10_CONFIRM" | "A20_SOURCING" | "A30_CHOICE" | "A40_EXECUTION" | "A50_VERIFY" | "A60_SETTLE" | "A70_CONFIRM" | "A80_CLOSED" | "A90_ARCHIVE";
         ShiftAssignment: {
             /** Format: uuid */
             id: string;
@@ -1065,6 +1052,17 @@ export interface components {
              * @enum {string|null}
              */
             engagement_type: "gph" | "self_employed" | null;
+        };
+        BookingPay: {
+            rate?: string;
+            currency?: string;
+            unit?: string;
+            total?: string;
+        };
+        BookingCancellation: {
+            /** Format: date-time */
+            allowed_until?: string;
+            deadline_hours?: number;
         };
         BookingRatingImpact: {
             late_cancellation?: boolean;
@@ -1154,12 +1152,39 @@ export interface components {
             can_book: boolean;
             reasons: ("profile_incomplete" | "documents_pending" | "documents_rejected" | "engagement_type_not_verified" | "medical_book_missing" | "account_blocked" | "rating_blocked")[];
         };
+        ShiftCreate: {
+            client_id: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            location?: string | null;
+            /** @default 1 */
+            required_performers_count: number;
+            /** Format: date-time */
+            publish_at?: string | null;
+            required_engagement_type?: components["schemas"]["EngagementType"] | null;
+            required_medical_book_status?: components["schemas"]["MedicalBookStatus"] | null;
+            pay_rate?: number | string | null;
+            /** @default RUB */
+            pay_currency: string | null;
+            pay_unit?: components["schemas"]["PayUnit"] | null;
+            /** Format: uuid */
+            rate_line_id?: string | null;
+            description?: string | null;
+            on_site_contact?: string | null;
+        };
         /** @enum {string} */
         DocumentsStatus: "none" | "pending" | "rejected" | "verified";
         BookingHistoryTimesheet: {
             status: string;
             hours: number;
         };
+        /**
+         * @description Единица ставки: за смену или за час.
+         * @enum {string}
+         */
+        PayUnit: "shift" | "hour";
     };
     responses: {
         /** @description Missing or invalid bearer token (invalid_token, token_revoked). */
@@ -1978,62 +2003,6 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
-    oms5UpdateShift: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                shiftId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShiftUpdate"];
-            };
-        };
-        responses: {
-            /** @description Смена обновлена */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Shift"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description shift_not_found или rate_line_not_found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description shift_immutable или rate_card_archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description validation_error, invalid_rate, unsupported_currency, rate_source_conflict или pay_rate_required */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            500: components["responses"]["InternalServerError"];
-        };
-    };
     oms5GetShiftOffer: {
         parameters: {
             query?: never;
@@ -2149,6 +2118,67 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    oms5CreateShiftBooking: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                shiftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BookingCreate"];
+            };
+        };
+        responses: {
+            /** @description Booking created */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description shift_not_bookable, shift_already_booked, booking_already_exists, booking_overlap, performer_profile_sync_pending, idempotency_key_reuse, idempotency_in_progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description shift_started */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+            500: components["responses"]["InternalServerError"];
+            /** @description performer_service_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     oms5CancelBooking: {

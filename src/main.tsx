@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
+import { prepareSession } from "./app/bootstrap";
 import { AppProviders } from "./app/providers";
 import "./ui/tokens.css";
 
@@ -10,10 +11,14 @@ if (!rootElement) {
   throw new Error("Application root element is missing");
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <AppProviders>
-      <App />
-    </AppProviders>
-  </StrictMode>,
-);
+function renderApplication(container: HTMLElement): void {
+  createRoot(container).render(
+    <StrictMode>
+      <AppProviders>
+        <App />
+      </AppProviders>
+    </StrictMode>,
+  );
+}
+
+void prepareSession().finally(() => renderApplication(rootElement));

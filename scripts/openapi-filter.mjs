@@ -1,25 +1,36 @@
-const exactPaths = new Set([
-  "/v1/me/performer-profile",
-  "/v1/me/documents",
-  "/v1/me/identifiers/{identifierType}",
-  "/v1/me/performer-profile/engagement-type",
-  "/v1/shifts/available",
-  "/v1/shifts/{shiftId}",
-  "/v1/bookings",
-  "/v1/bookings/{bookingId}",
-  "/v1/bookings/{bookingId}/cancel",
-  "/v1/offer-links/{token}/confirm",
+const httpMethods = new Set(["get", "put", "post", "delete", "options", "head", "patch", "trace"]);
+
+const allowedOperations = new Map([
+  ["/v1/me/performer-profile", new Set(["GET"])],
+  ["/v1/me/documents", new Set(["POST"])],
+  ["/v1/me/identifiers/{identifierType}", new Set(["PUT"])],
+  ["/v1/me/performer-profile/engagement-type", new Set(["PUT"])],
+  ["/v1/shifts/available", new Set(["GET"])],
+  ["/v1/shifts/{shiftId}", new Set(["GET"])],
+  ["/v1/shifts/{shiftId}/bookings", new Set(["POST"])],
+  ["/v1/bookings", new Set(["GET"])],
+  ["/v1/bookings/{bookingId}", new Set(["GET"])],
+  ["/v1/bookings/{bookingId}/cancel", new Set(["POST"])],
+  ["/v1/notification-channels", new Set(["GET"])],
+  ["/v1/notification-channels/preferred", new Set(["PUT"])],
+  ["/v1/notification-channels/telegram", new Set(["DELETE"])],
+  ["/v1/notification-channels/telegram/link", new Set(["POST"])],
+  ["/v1/notification-channels/telegram/link/{link_id}/confirm", new Set(["POST"])],
+  ["/v1/shift-offers/{token}", new Set(["GET"])],
+  ["/v1/shift-offers/{token}/viewed", new Set(["POST"])],
+  ["/v1/shift-offers/{token}/accept", new Set(["POST"])],
+  ["/v1/shift-offers/{token}/decline", new Set(["POST"])],
+  ["/v1/offer-links/{token}/confirm", new Set(["POST"])],
 ]);
 
+export function isPerformerOperation(path, method) {
+  const normalizedMethod = String(method).toUpperCase();
+  if (path.startsWith("/v1/auth/")) return httpMethods.has(normalizedMethod.toLowerCase());
+  return allowedOperations.get(path)?.has(normalizedMethod) ?? false;
+}
+
 export function isPerformerPath(path) {
-  return (
-    path.startsWith("/v1/auth/") ||
-    exactPaths.has(path) ||
-    path === "/v1/notification-channels" ||
-    path.startsWith("/v1/notification-channels/") ||
-    path === "/v1/shift-offers/{token}" ||
-    path.startsWith("/v1/shift-offers/{token}/")
-  );
+  return path.startsWith("/v1/auth/") || allowedOperations.has(path);
 }
 
 function collectReferences(value, queue) {
@@ -41,8 +52,42 @@ function collectReferences(value, queue) {
   }
 }
 
+function filterPathItem(path, item) {
+  if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
+  const filteredItem = {};
+  let hasAllowedOperation = false;
+
+  for (const [key, value] of Object.entries(item)) {
+    if (httpMethods.has(key.toLowerCase())) {
+      if (!isPerformerOperation(path, key)) continue;
+      filteredItem[key] = value;
+      hasAllowedOperation = true;
+    } else {
+      filteredItem[key] = value;
+    }
+  }
+
+  return hasAllowedOperation ? filteredItem : null;
+}
+
+export function assertPerformerDocument(document) {
+  for (const [path, item] of Object.entries(document.paths ?? {})) {
+    if (typeof item !== "object" || item === null) continue;
+    for (const method of Object.keys(item)) {
+      if (!httpMethods.has(method.toLowerCase())) continue;
+      if (!isPerformerOperation(path, method)) {
+        throw new Error(`OpenAPI document contains a non-performer operation: ${method.toUpperCase()} ${path}`);
+      }
+    }
+  }
+}
+
 export function filterPerformerOpenApi(document) {
-  const paths = Object.fromEntries(Object.entries(document.paths ?? {}).filter(([path]) => isPerformerPath(path)));
+  const paths = {};
+  for (const [path, item] of Object.entries(document.paths ?? {})) {
+    const filteredItem = filterPathItem(path, item);
+    if (filteredItem) paths[path] = filteredItem;
+  }
   const filtered = {
     openapi: document.openapi,
     info: document.info,
@@ -67,5 +112,6 @@ export function filterPerformerOpenApi(document) {
     collectReferences(sourceGroup[name], queue);
   }
 
+  assertPerformerDocument(filtered);
   return filtered;
 }

@@ -1,6 +1,9 @@
 import { ApiError, createUnknownApiError, parseApiError } from "./errors";
-import { getApiBaseUrl } from "./config";
+import { getApiBaseUrl, normalizeApiBaseUrl } from "./config";
+import { readNextCursor, type CursorPage } from "./pagination";
 import { clearSession, getAccessToken, refreshAccessToken } from "../auth/session";
+import { redirectToLogin } from "../auth/redirect";
+import { emitTelemetry } from "../shared/telemetry";
 
 export type RequestAuth = "required" | "anonymous";
 
@@ -13,11 +16,17 @@ export type ApiRequestOptions = {
   headers?: HeadersInit;
 };
 
+export type ApiResponse<T> = {
+  data: T;
+  headers: Headers;
+  status: number;
+};
+
 const requestTimeoutMs = 15_000;
 
-async function expireSession(): Promise<void> {
+export async function expireSession(): Promise<void> {
   await clearSession();
-  if (window.location.pathname !== "/login") window.location.assign("/login");
+  redirectToLogin();
 }
 
 function createRequestSignal(parent?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
@@ -42,34 +51,95 @@ async function readPayload(response: Response): Promise<unknown> {
   return response.json().catch(() => null);
 }
 
+function buildSameOriginUrl(baseUrl: string, path: string): URL {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new Error("API base URL must be a valid absolute URL");
+  }
+  if (!path.startsWith("/") || path.startsWith("//")) {
+    throw new Error("API path must be an absolute path without a host");
+  }
+  const url = new URL(path, `${baseUrl.replace(/\/+$/, "")}/`);
+  if (url.origin !== base.origin) {
+    throw new Error("API path must use the configured API origin");
+  }
+  return url;
+}
+
 export class ApiClient {
-  constructor(private readonly baseUrl = getApiBaseUrl()) {}
+  private readonly baseUrl: string;
+
+  constructor(baseUrl = getApiBaseUrl()) {
+    this.baseUrl = normalizeApiBaseUrl(baseUrl);
+  }
 
   async request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+    return (await this.requestWithResponse<T>(path, options)).data;
+  }
+
+  async requestPage<T>(path: string, options: ApiRequestOptions = {}): Promise<CursorPage<T>> {
+    const response = await this.requestWithResponse<{ items?: T[] }>(path, options);
+    return {
+      items: Array.isArray(response.data?.items) ? response.data.items : [],
+      nextCursor: readNextCursor(response.headers),
+    };
+  }
+
+  async requestWithResponse<T>(path: string, options: ApiRequestOptions = {}): Promise<ApiResponse<T>> {
+    try {
+      return await this.performRequest<T>(path, options);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        emitTelemetry({ name: "api_request_failed", code: error.code });
+        throw error;
+      }
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw error;
+      }
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        emitTelemetry({ name: "api_request_failed", code: "timeout" });
+        throw createUnknownApiError(0);
+      }
+      emitTelemetry({ name: "api_request_failed", code: "network_error" });
+      throw createUnknownApiError(0);
+    }
+  }
+
+  private async performRequest<T>(path: string, options: ApiRequestOptions): Promise<ApiResponse<T>> {
     const method = options.method ?? "GET";
     const auth = options.auth ?? "required";
-    const url = new URL(path, `${this.baseUrl}/`);
+    const url = buildSameOriginUrl(this.baseUrl, path);
     let token = auth === "required" ? getAccessToken() : null;
-
     let response = await this.fetchWithGetRetry(url, method, options, token);
+
     if (response.status === 401 && auth === "required" && token) {
-      token = await refreshAccessToken(token, this.baseUrl);
-      if (method === "GET" && token) {
+      const refreshedToken = await refreshAccessToken(token, this.baseUrl);
+      if (!refreshedToken) {
+        await expireSession();
+      } else if (method === "GET") {
+        token = refreshedToken;
         response = await this.fetchOnce(url, method, options, token);
         if (response.status === 401) await expireSession();
+      } else {
+        // POST/PUT/PATCH/DELETE are never replayed automatically. The session
+        // is refreshed, but the stale 401 from the previous token is not
+        // surfaced to the screen; the user can repeat the action safely.
+        throw createUnknownApiError(401);
       }
     }
 
-    const payload = await readPayload(response);
+    const data = await readPayload(response);
     if (!response.ok) {
-      const error = parseApiError(payload, response.status);
+      const error = parseApiError(data, response.status);
       if (response.status === 401 && auth === "required" && !token) {
         await expireSession();
       }
       throw error;
     }
 
-    return payload as T;
+    return { data: data as T, headers: response.headers, status: response.status };
   }
 
   private async fetchWithGetRetry(
@@ -78,14 +148,21 @@ export class ApiClient {
     options: ApiRequestOptions,
     token: string | null,
   ): Promise<Response> {
+    let first: Response;
     try {
-      const first = await this.fetchOnce(url, method, options, token);
-      if (method === "GET" && first.status >= 500) return this.fetchOnce(url, method, options, token);
-      return first;
+      first = await this.fetchOnce(url, method, options, token);
     } catch (error) {
-      if (method !== "GET" || options.signal?.aborted) throw error;
+      const retryable =
+        method === "GET" &&
+        !options.signal?.aborted &&
+        !(error instanceof DOMException && (error.name === "AbortError" || error.name === "TimeoutError"));
+      if (!retryable) throw error;
+      // Exactly one automatic retry for a safe GET. Errors from the retry
+      // propagate to requestWithResponse without a third attempt.
       return this.fetchOnce(url, method, options, token);
     }
+    if (method !== "GET" || first.status < 500) return first;
+    return this.fetchOnce(url, method, options, token);
   }
 
   private async fetchOnce(

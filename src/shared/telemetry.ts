@@ -1,3 +1,5 @@
+import { sanitizeSensitiveText } from "../api/errors";
+
 export type TelemetryEvent = {
   name: string;
   code?: string;
@@ -14,9 +16,9 @@ export function configureTelemetrySink(nextSink: TelemetrySink): void {
 
 export function emitTelemetry(event: TelemetryEvent): void {
   const safeEvent: TelemetryEvent = {
-    name: event.name,
-    ...(event.code ? { code: event.code } : {}),
-    ...(event.correlationId ? { correlationId: event.correlationId } : {}),
+    name: sanitizeSensitiveText(event.name),
+    ...(event.code ? { code: sanitizeSensitiveText(event.code) } : {}),
+    ...(event.correlationId ? { correlationId: sanitizeSensitiveText(event.correlationId) } : {}),
   };
   sink(Object.freeze(safeEvent));
 }

@@ -73,7 +73,6 @@ jobs:
           short_sha="${IMAGE_TAG::7}"
           docker build \
             --tag "ghcr.io/xs1za/oms-pwa:${short_sha}" \
-            --tag ghcr.io/xs1za/oms-pwa:main \
             .
 
       - name: Log in to GHCR
@@ -90,4 +89,3 @@ jobs:
         run: |
           short_sha="${IMAGE_TAG::7}"
           docker push "ghcr.io/xs1za/oms-pwa:${short_sha}"
-          docker push ghcr.io/xs1za/oms-pwa:main

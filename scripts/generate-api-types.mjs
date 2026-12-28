@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { filterPerformerOpenApi } from "./openapi-filter.mjs";
+import { assertPerformerDocument, filterPerformerOpenApi } from "./openapi-filter.mjs";
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const argumentsList = process.argv.slice(2);
@@ -17,6 +17,7 @@ const inputPath = readArgument("--input") ?? path.resolve(projectRoot, "../platf
 const outputPath = path.resolve(projectRoot, readArgument("--output") ?? "src/api/generated/openapi.ts");
 const rawDocument = JSON.parse(await readFile(inputPath, "utf8"));
 const filteredDocument = filterPerformerOpenApi(rawDocument);
+assertPerformerDocument(filteredDocument);
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "oms-pwa-openapi-"));
 
 try {
@@ -37,15 +38,24 @@ try {
   if (result.status !== 0) throw new Error(`openapi-typescript exited with ${result.status ?? result.error?.message}`);
 
   const generated = await readFile(outputPath, "utf8");
-  const forbiddenPathPatterns = [
-    '"/v1/people"',
-    '"/v1/reports/',
-    '"/v1/operations/',
-    '"/v1/notification-settings"',
-    '"/internal/',
+  const forbiddenPatterns = [
+    /"\/v1\/people"/,
+    /"\/v1\/reports\//,
+    /"\/v1\/operations\//,
+    /"\/v1\/notification-settings"/,
+    /"\/internal\//,
+    /"\/v1\/shifts"/,
+    /"\/v1\/offer-links\/\{token\}"/,
+    /"\/v1\/shifts\/\{shiftId\}\/offer-campaigns"/,
+    /"\/v1\/shifts\/\{shiftId\}\/absence-decisions"/,
+    /"\/v1\/shifts\/\{shiftId\}\/outcome-corrections"/,
+    /"\/v1\/shifts\/\{shiftId\}\/history"/,
+    /\boms5CreateShift\b/,
+    /\boms5UpdateShift\b/,
+    /\boms5CreateOfferCampaign\b/,
   ];
-  const leakedPath = forbiddenPathPatterns.find((pattern) => generated.includes(pattern));
-  if (leakedPath) throw new Error(`Generated types contain a forbidden path pattern: ${leakedPath}`);
+  const leakedPattern = forbiddenPatterns.find((pattern) => pattern.test(generated));
+  if (leakedPattern) throw new Error(`Generated types contain a forbidden path or operation: ${leakedPattern}`);
 
   process.stdout.write(`Generated performer API types from ${inputPath}\n`);
 } finally {

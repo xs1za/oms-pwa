@@ -1,5 +1,6 @@
 import { createUnknownApiError, parseApiError } from "../api/errors";
-import { getApiBaseUrl } from "../api/config";
+import { getApiBaseUrl, normalizeApiBaseUrl } from "../api/config";
+import { redirectToLogin } from "./redirect";
 
 const databaseName = "oms-performer-pwa";
 const databaseVersion = 1;
@@ -17,7 +18,7 @@ export type TokenResponse = {
 
 let accessToken: string | null = null;
 let databasePromise: Promise<IDBDatabase> | null = null;
-let fallbackRefresh: Promise<string | null> | null = null;
+const fallbackRefreshes = new Map<string, Promise<string | null>>();
 
 function openDatabase(): Promise<IDBDatabase> {
   if (databasePromise) return databasePromise;
@@ -62,7 +63,7 @@ export function getAccessToken(): string | null {
 }
 
 export async function setSession(tokens: TokenResponse): Promise<void> {
-  await writeRefreshToken(tokens.refresh_token ?? null);
+  await writeRefreshToken(typeof tokens.refresh_token === "string" && tokens.refresh_token.length > 0 ? tokens.refresh_token : null);
   accessToken = tokens.access_token;
   window.dispatchEvent(new Event("oms:session-changed"));
 }
@@ -77,47 +78,58 @@ export async function hasRefreshToken(): Promise<boolean> {
   return (await readRefreshToken()) !== null;
 }
 
-async function performRefresh(staleAccessToken: string | null, apiBaseUrl = getApiBaseUrl()): Promise<string | null> {
+async function failRefresh(error: unknown): Promise<never> {
+  await clearSession();
+  redirectToLogin();
+  throw error;
+}
+
+function isValidTokenResponse(payload: unknown, status: number): payload is TokenResponse {
+  if (typeof payload !== "object" || payload === null) return false;
+  const candidate = payload as Record<string, unknown>;
+  if (typeof candidate.access_token !== "string" || candidate.access_token.length === 0) return false;
+  if (candidate.token_type !== "bearer") return false;
+  if (typeof candidate.expires_at !== "string") return false;
+  if (candidate.refresh_token !== undefined && candidate.refresh_token !== null && typeof candidate.refresh_token !== "string") {
+    return false;
+  }
+  if (
+    candidate.refresh_expires_at !== undefined &&
+    candidate.refresh_expires_at !== null &&
+    typeof candidate.refresh_expires_at !== "string"
+  ) {
+    return false;
+  }
+  if (status >= 400) return false;
+  return true;
+}
+
+async function performRefresh(staleAccessToken: string | null, normalizedApiBaseUrl: string): Promise<string | null> {
   if (accessToken && accessToken !== staleAccessToken) return accessToken;
   const refreshToken = await readRefreshToken();
   if (!refreshToken) return null;
 
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}/v1/auth/refresh`, {
+    response = await fetch(`${normalizedApiBaseUrl}/v1/auth/refresh`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    await clearSession();
-    throw createUnknownApiError(0);
+    return failRefresh(createUnknownApiError(0));
   }
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = parseApiError(payload, response.status);
-    await clearSession();
-    if (error.code === "refresh_token_reused" && window.location.pathname !== "/login") {
-      window.location.assign("/login");
-    }
-    throw error;
+    return failRefresh(parseApiError(payload, response.status));
+  }
+  if (!isValidTokenResponse(payload, response.status)) {
+    return failRefresh(createUnknownApiError(response.status));
   }
 
-  if (
-    typeof payload !== "object" ||
-    payload === null ||
-    !("access_token" in payload) ||
-    typeof payload.access_token !== "string" ||
-    !("refresh_token" in payload) ||
-    typeof payload.refresh_token !== "string"
-  ) {
-    await clearSession();
-    throw createUnknownApiError(response.status);
-  }
-
-  await setSession(payload as TokenResponse);
+  await setSession(payload);
   return accessToken;
 }
 
@@ -125,17 +137,25 @@ export async function refreshAccessToken(
   staleAccessToken: string | null,
   apiBaseUrl = getApiBaseUrl(),
 ): Promise<string | null> {
-  const locks = navigator.locks;
-  if (locks) {
-    return locks.request(refreshLockName, () => performRefresh(staleAccessToken, apiBaseUrl));
+  let normalizedApiBaseUrl: string;
+  try {
+    normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  } catch {
+    return failRefresh(createUnknownApiError(0));
   }
 
-  if (!fallbackRefresh) {
-    fallbackRefresh = performRefresh(staleAccessToken, apiBaseUrl).finally(() => {
-      fallbackRefresh = null;
-    });
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks) {
+    return locks.request(refreshLockName, () => performRefresh(staleAccessToken, normalizedApiBaseUrl));
   }
-  return fallbackRefresh;
+
+  const existing = fallbackRefreshes.get(normalizedApiBaseUrl);
+  if (existing) return existing;
+  const refresh = performRefresh(staleAccessToken, normalizedApiBaseUrl).finally(() => {
+    fallbackRefreshes.delete(normalizedApiBaseUrl);
+  });
+  fallbackRefreshes.set(normalizedApiBaseUrl, refresh);
+  return refresh;
 }
 
 export async function restoreSession(): Promise<boolean> {

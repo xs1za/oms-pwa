@@ -33,11 +33,11 @@ npm run build
 npm --prefix pwa run api:types -- --input ../platform/contracts/openapi_oms_public.json
 ```
 
-Генератор оставляет только разрешённые пути и схемы компонентов, на которые эти пути ссылаются транзитивно. Не редактируйте `src/api/generated/openapi.ts` вручную.
+Генератор оставляет только разрешённые пути и схемы компонентов, на которые эти пути ссылаются транзитивно. Не редактируйте `src/api/generated/openapi.ts` вручную. Unit-тест фильтра использует закоммиченный снимок публичного бандла `tests/fixtures/openapi-public.snapshot.json`, чтобы проходить в отдельном checkout без соседнего репозитория `platform`; при обновлении бандла обновите снимок.
 
 ## Контейнер и развёртывание в Kubernetes
 
-Production-образ использует закреплённый runtime `nginx-unprivileged` (multi-stage сборка). GitHub Actions на pull request запускает lint, unit-тесты, production-сборку Vite, проверку отсутствия source maps и Docker build. Push в `main` публикует образ в `ghcr.io/xs1za/oms-pwa` с тегом short commit SHA и перемещаемым тегом `main`. Публикация выполняется в GitHub environment `production`: настройте required reviewers в настройках репозитория, чтобы job публикации ждал подтверждения.
+Production-образ использует закреплённый runtime `nginx-unprivileged` (multi-stage сборка). GitHub Actions на pull request запускает lint, unit-тесты, production-сборку Vite, проверку отсутствия source maps и Docker build. Push в `main` публикует образ в `ghcr.io/xs1za/oms-pwa` только с неизменяемым тегом short commit SHA. Публикация выполняется в GitHub environment `production`: настройте required reviewers в настройках репозитория, чтобы job публикации ждал подтверждения.
 
 Сборка и локальный запуск образа:
 
@@ -50,7 +50,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m -p 8080:8080 
 
 ### Настройка окружения
 
-`API_BASE_URL` задаёт origin API. `https://api.oms.test` — значение по умолчанию для build-аргумента Vite и runtime контейнера. При старте контейнера `40-runtime-config.sh` проверяет `API_BASE_URL` и записывает `/tmp/pwa-runtime-config.js`; nginx отдаёт его как `/runtime-config.js` с `no-store`, переопределяя значение build-времени без пересборки образа. Допускаются только HTTPS-origin, либо HTTP на `localhost`/`127.0.0.1`. API-учётные данные и другие секреты не должны попадать в образ, ConfigMap или логи workflow.
+`API_BASE_URL` задаёт origin API без пути, query, fragment и credentials. `https://api.oms.test` — значение по умолчанию для build-аргумента Vite и runtime контейнера. При старте контейнера `40-runtime-config.sh` строго проверяет `API_BASE_URL` (обязательный hostname, запрет credentials, пути, query и fragment, HTTP только для `localhost`/`127.0.0.1`) и записывает `/tmp/pwa-runtime-config.js`; nginx отдаёт его как `/runtime-config.js` с `no-store`, переопределяя значение build-времени без пересборки образа. API-учётные данные и другие секреты не должны попадать в образ, ConfigMap или логи workflow.
 
 Примените Kubernetes-ресурсы в существующий namespace `oms`:
 
@@ -60,10 +60,12 @@ kubectl rollout status deployment/pwa -n oms
 kubectl port-forward -n oms service/pwa 8091:80
 ```
 
-ConfigMap `pwa-config` для kind задаёт `API_BASE_URL=https://api.oms.test`; Deployment читает его через `configMapKeyRef`, поэтому смена origin API не требует пересборки образа. Для kind окружения Deployment использует перемещаемый тег `main`. Для воспроизводимого rollout выберите опубликованный образ с short-SHA тегом:
+ConfigMap `pwa-config` для kind задаёт `API_BASE_URL=https://api.oms.test`; Deployment читает его через `configMapKeyRef`, поэтому смена origin API не требует пересборки образа. Deployment закрепляет неизменяемый short-SHA тег опубликованного образа (`ghcr.io/xs1za/oms-pwa:487b384` в текущем manifest) и использует `imagePullPolicy: IfNotPresent`. После публикации нового образа из `main` обновите тег в `k8s/deployment.yaml` на новый short SHA из job `publish` и примените manifest:
 
 ```powershell
+kubectl apply -f k8s/deployment.yaml
+kubectl rollout status deployment/pwa -n oms
 kubectl set image deployment/pwa pwa=ghcr.io/xs1za/oms-pwa:<short-sha> -n oms
 ```
 
-Service — `pwa:80`. Его Gateway HTTPRoute, TLS, CORS, CSP, HSTS и `X-Content-Type-Options` управляются в `oms-platform` задачей INFRA-OPS-0013.
+Service — `pwa:80`. Его Gateway HTTPRoute, TLS, CORS, CSP, HSTS и `X-Content-Type-Options` управляются в `oms-platform` задачей INFRA-OPS-0013. Полный порядок начального развёртывания kind, включая применение `pwa/k8s/deployment.yaml` до Gateway, описан в `platform/docs/K8S_FULL_SETUP.md`, раздел 3.12.

@@ -78,6 +78,46 @@ describe("ApiClient", () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
+  it("replays a POST only when replayAfterRefresh is enabled and rebuilds its body", async () => {
+    await setSession({ access_token: "access-old", refresh_token: "refresh-old", token_type: "bearer", expires_at: "2026-12-24T10:00:00Z" });
+    let refreshCalls = 0;
+    let rebuilds = 0;
+    const seen: Array<{ auth: string | null; body: unknown }> = [];
+    server.use(
+      http.post("https://api.test/v1/auth/refresh", () => {
+        refreshCalls += 1;
+        return HttpResponse.json(tokenResponse("access-new", "refresh-new"));
+      }),
+      http.post("https://api.test/v1/logout-like", async ({ request }) => {
+        const auth = request.headers.get("authorization");
+        const body = await request.json();
+        seen.push({ auth, body });
+        if (auth === "Bearer access-old") {
+          return HttpResponse.json({ detail: { code: "invalid_token", message: "Expired" } }, { status: 401 });
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const client = new ApiClient("https://api.test");
+    await client.request("/v1/logout-like", {
+      method: "POST",
+      body: { refresh_token: "old-body" },
+      replayAfterRefresh: true,
+      bodyAfterRefresh: () => {
+        rebuilds += 1;
+        return { refresh_token: "new-body" };
+      },
+    });
+
+    expect(refreshCalls).toBe(1);
+    expect(rebuilds).toBe(1);
+    expect(seen).toEqual([
+      { auth: "Bearer access-old", body: { refresh_token: "old-body" } },
+      { auth: "Bearer access-new", body: { refresh_token: "new-body" } },
+    ]);
+  });
+
   it("replays a refreshed GET exactly once even when the replay returns 5xx", async () => {
     await setSession({ access_token: "access-old", refresh_token: "refresh-old", token_type: "bearer", expires_at: "2026-12-24T10:00:00Z" });
     let oldTokenCalls = 0;

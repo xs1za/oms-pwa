@@ -16,7 +16,10 @@ export type TokenResponse = {
   refresh_expires_at?: string | null;
 };
 
+export const sessionChangedEvent = "oms:session-changed";
+
 let accessToken: string | null = null;
+let accessTokenExpiresAt: string | null = null;
 let databasePromise: Promise<IDBDatabase> | null = null;
 const fallbackRefreshes = new Map<string, Promise<string | null>>();
 
@@ -62,20 +65,42 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+export function getAccessTokenExpiresAt(): string | null {
+  return accessTokenExpiresAt;
+}
+
 export async function setSession(tokens: TokenResponse): Promise<void> {
   await writeRefreshToken(typeof tokens.refresh_token === "string" && tokens.refresh_token.length > 0 ? tokens.refresh_token : null);
   accessToken = tokens.access_token;
-  window.dispatchEvent(new Event("oms:session-changed"));
+  accessTokenExpiresAt = typeof tokens.expires_at === "string" ? tokens.expires_at : null;
+  window.dispatchEvent(new Event(sessionChangedEvent));
 }
 
 export async function clearSession(): Promise<void> {
   accessToken = null;
+  accessTokenExpiresAt = null;
   await writeRefreshToken(null);
-  window.dispatchEvent(new Event("oms:session-changed"));
+  window.dispatchEvent(new Event(sessionChangedEvent));
 }
 
 export async function hasRefreshToken(): Promise<boolean> {
   return (await readRefreshToken()) !== null;
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  return readRefreshToken();
+}
+
+export async function closeSessionDatabase(): Promise<void> {
+  const pending = databasePromise;
+  databasePromise = null;
+  if (!pending) return;
+  try {
+    const database = await pending;
+    database.close();
+  } catch {
+    // The database may never have been opened.
+  }
 }
 
 async function failRefresh(error: unknown): Promise<never> {
@@ -123,7 +148,7 @@ async function performRefresh(staleAccessToken: string | null, normalizedApiBase
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    return failRefresh(parseApiError(payload, response.status));
+    return failRefresh(parseApiError(payload, response.status, response.headers.get("Retry-After")));
   }
   if (!isValidTokenResponse(payload, response.status)) {
     return failRefresh(createUnknownApiError(response.status));

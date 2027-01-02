@@ -14,6 +14,13 @@ export type ApiRequestOptions = {
   signal?: AbortSignal;
   idempotencyKey?: string;
   headers?: HeadersInit;
+  /**
+   * Opt-in replay for a non-GET request after a successful token refresh.
+   * Use only for idempotent operations such as logout.
+   */
+  replayAfterRefresh?: boolean;
+  /** Rebuilds the request body after a token refresh (for example a rotated refresh token). */
+  bodyAfterRefresh?: () => unknown | Promise<unknown>;
 };
 
 export type ApiResponse<T> = {
@@ -113,15 +120,21 @@ export class ApiClient {
     const url = buildSameOriginUrl(this.baseUrl, path);
     let token = auth === "required" ? getAccessToken() : null;
     let response = await this.fetchWithGetRetry(url, method, options, token);
+    let sessionExpired = false;
 
-    if (response.status === 401 && auth === "required" && token) {
+    if (response.status === 401 && auth === "required" && (token || options.replayAfterRefresh)) {
       const refreshedToken = await refreshAccessToken(token, this.baseUrl);
       if (!refreshedToken) {
         await expireSession();
-      } else if (method === "GET") {
+        sessionExpired = true;
+      } else if (method === "GET" || options.replayAfterRefresh) {
         token = refreshedToken;
-        response = await this.fetchOnce(url, method, options, token);
-        if (response.status === 401) await expireSession();
+        const body = options.bodyAfterRefresh ? await options.bodyAfterRefresh() : options.body;
+        response = await this.fetchOnce(url, method, { ...options, body }, token);
+        if (response.status === 401) {
+          await expireSession();
+          sessionExpired = true;
+        }
       } else {
         // POST/PUT/PATCH/DELETE are never replayed automatically. The session
         // is refreshed, but the stale 401 from the previous token is not
@@ -132,8 +145,8 @@ export class ApiClient {
 
     const data = await readPayload(response);
     if (!response.ok) {
-      const error = parseApiError(data, response.status);
-      if (response.status === 401 && auth === "required" && !token) {
+      const error = parseApiError(data, response.status, response.headers.get("Retry-After"));
+      if (response.status === 401 && auth === "required" && !token && !sessionExpired) {
         await expireSession();
       }
       throw error;

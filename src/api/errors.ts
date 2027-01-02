@@ -13,6 +13,9 @@ const knownCodes = new Set([
   "idempotency_key_reuse",
   "invalid_code",
   "invalid_cursor",
+  "invalid_document",
+  "invalid_engagement_type",
+  "invalid_identifier",
   "invalid_period",
   "invalid_token",
   "link_expired",
@@ -70,13 +73,37 @@ const genericErrorMessage = "Не удалось выполнить запрос
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly httpStatus: number;
+  readonly retryAfterSeconds: number | null;
+  readonly field: string | null;
 
-  constructor(code: ApiErrorCode, message: string, httpStatus: number) {
+  constructor(
+    code: ApiErrorCode,
+    message: string,
+    httpStatus: number,
+    retryAfterSeconds: number | null = null,
+    field: string | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.httpStatus = httpStatus;
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.field = field;
   }
+}
+
+export function parseRetryAfterSeconds(value: string | null | undefined, nowMs = Date.now()): number | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds)) return null;
+    return Math.max(0, Math.ceil(seconds));
+  }
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) return null;
+  return Math.max(0, Math.ceil((timestamp - nowMs) / 1000));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -94,20 +121,43 @@ export function sanitizeSensitiveText(value: string): string {
     .replace(
       /(["']?(?:track|access_token|refresh_token|token)["']?\s*[:=]\s*["']?)[^"'&#\s,}<>]*/gi,
       "$1[скрыто]",
+    )
+    .replace(
+      /(["']?(?:password|new_password|registration_ticket|otp|otp_code)["']?\s*[:=]\s*["']?)[^"'&#\s,}<>]*/gi,
+      "$1[скрыто]",
+    )
+    .replace(
+      /(?:\+\d[\d\s().-]{8,20}\d|\b(?:[78][\s().-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}\b)/g,
+      (match) => {
+        const digits = match.replace(/\D/g, "");
+        return digits.length >= 10 && digits.length <= 15 ? "[телефон]" : match;
+      },
     );
 }
 
-export function parseApiError(payload: unknown, httpStatus: number): ApiError {
+export function parseApiError(
+  payload: unknown,
+  httpStatus: number,
+  retryAfterHeader?: string | null,
+  nowMs = Date.now(),
+): ApiError {
+  const retryAfterSeconds = parseRetryAfterSeconds(retryAfterHeader, nowMs);
   if (!isRecord(payload) || !isRecord(payload.detail)) {
-    return new ApiError("unknown_error", genericErrorMessage, httpStatus);
+    return new ApiError("unknown_error", genericErrorMessage, httpStatus, retryAfterSeconds);
   }
 
-  const { code, message } = payload.detail;
+  const { code, message, field } = payload.detail;
   if (typeof code !== "string" || typeof message !== "string" || !knownCodes.has(code)) {
-    return new ApiError("unknown_error", genericErrorMessage, httpStatus);
+    return new ApiError("unknown_error", genericErrorMessage, httpStatus, retryAfterSeconds);
   }
 
-  return new ApiError(code, sanitizeSensitiveText(message), httpStatus);
+  return new ApiError(
+    code,
+    sanitizeSensitiveText(message),
+    httpStatus,
+    retryAfterSeconds,
+    typeof field === "string" && field.length > 0 ? field : null,
+  );
 }
 
 export function createUnknownApiError(httpStatus: number): ApiError {

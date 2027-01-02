@@ -2,6 +2,7 @@
 .github
 node_modules
 dist
+tests
 coverage
 playwright-report
 test-results

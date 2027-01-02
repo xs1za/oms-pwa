@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { prepareSession } from "./app/bootstrap";
 import { AppProviders } from "./app/providers";
+import { isPublicOfferPath } from "./features/offers/publicOfferUrl";
 import "./ui/tokens.css";
 
 const rootElement = document.getElementById("root");
@@ -21,4 +22,8 @@ function renderApplication(container: HTMLElement): void {
   );
 }
 
-void prepareSession().finally(() => renderApplication(rootElement));
+if (isPublicOfferPath(window.location.pathname)) {
+  renderApplication(rootElement);
+} else {
+  void prepareSession().finally(() => renderApplication(rootElement));
+}

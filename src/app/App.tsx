@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Outlet, Route, Routes } from "react-router-dom";
 import { ErrorBoundary } from "../ui/error-boundary";
 import { EmptyState } from "../ui/states/EmptyState";
+import { PublicOfferPage } from "../features/offers/PublicOfferPage";
 
 const sections = [
   { to: "/", label: "Главная" },
@@ -60,6 +61,7 @@ export function App() {
     <BrowserRouter>
       <ErrorBoundary>
         <Routes>
+          <Route path="/shift-offers" element={<PublicOfferPage />} />
           <Route element={<AppLayout />}>
             <Route index element={<HomePage />} />
             <Route path="login" element={<LoginPlaceholder />} />

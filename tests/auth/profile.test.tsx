@@ -55,7 +55,7 @@ describe("profile page", () => {
     expect(calls).toBe(2);
 
     await user.click(screen.getByRole("button", { name: "Повторить" }));
-    expect(await screen.findByText("Документы ожидают проверки.")).toBeInTheDocument();
+    expect(await screen.findByText("Документы на проверке. Раздел документов показывает состав и статус.")).toBeInTheDocument();
     expect(calls).toBe(3);
   });
 

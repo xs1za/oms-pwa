@@ -79,8 +79,8 @@ describe("login flow", () => {
     await fillLogin(user, "ivan.petrov");
     await user.click(screen.getByRole("button", { name: "Войти" }));
 
-    expect(await screen.findByText("Документы ожидают проверки.")).toBeInTheDocument();
-    expect(screen.getByText("Тип оформления ещё не подтверждён.")).toBeInTheDocument();
+    expect(await screen.findByText("Документы на проверке. Раздел документов показывает состав и статус.")).toBeInTheDocument();
+    expect(screen.getByText("Тип занятости не подтверждён. Раздел типа занятости.")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/profile");
   });
 

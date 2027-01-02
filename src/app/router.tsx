@@ -4,7 +4,7 @@ import { PublicOfferPage } from "../features/offers/PublicOfferPage";
 import { RegisterPage } from "../features/auth/register/RegisterPage";
 import { LoginPage } from "../features/auth/login/LoginPage";
 import { PasswordResetPage } from "../features/auth/password-reset/PasswordResetPage";
-import { ProfilePage } from "../features/auth/session/ProfilePage";
+import { ProfilePage } from "../features/profile/ProfilePage";
 import { LogoutButton } from "../features/auth/logout/LogoutButton";
 import { ErrorBoundary } from "../ui/error-boundary";
 import { EmptyState } from "../ui/states/EmptyState";

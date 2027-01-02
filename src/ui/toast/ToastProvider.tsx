@@ -36,3 +36,13 @@ export function useToast() {
   if (!context) throw new Error("useToast must be used inside ToastProvider");
   return context.showToast;
 }
+
+export function useOptionalToast() {
+  const context = useContext(ToastContext);
+  return useCallback(
+    (message: string, kind: Toast["kind"] = "info") => {
+      context?.showToast(message, kind);
+    },
+    [context],
+  );
+}
